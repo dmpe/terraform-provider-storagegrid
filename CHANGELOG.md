@@ -1,3 +1,8 @@
+## 1.21.0
+
+- Update dependencies.
+- Using DeepSeek, implement few suggestions.
+
 ## 1.20.0
 
 - `v1.19.0` is bad release. Dont use it.
