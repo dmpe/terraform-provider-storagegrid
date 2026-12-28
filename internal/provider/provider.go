@@ -5,7 +5,9 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/function"
@@ -106,7 +108,7 @@ func (p *storagegridProvider) Configure(ctx context.Context, req provider.Config
 			path.Root("username"),
 			"Unknown StorageGrid username",
 			"The provider must have StorageGrid username specified. "+
-				"Either set address value statically in the configuration, or use the STORAGEGRID_USERNAME environment variable.",
+				"Either set username value statically in the configuration, or use the STORAGEGRID_USERNAME environment variable.",
 		)
 	}
 
@@ -115,7 +117,7 @@ func (p *storagegridProvider) Configure(ctx context.Context, req provider.Config
 			path.Root("password"),
 			"Unknown StorageGrid password",
 			"The provider must have StorageGrid password specified. "+
-				"Either set address value statically in the configuration, or use the STORAGEGRID_PASSWORD environment variable.",
+				"Either set password value statically in the configuration, or use the STORAGEGRID_PASSWORD environment variable.",
 		)
 	}
 
@@ -124,7 +126,7 @@ func (p *storagegridProvider) Configure(ctx context.Context, req provider.Config
 			path.Root("tenant"),
 			"Unknown StorageGrid tenant",
 			"The provider must have StorageGrid tenant specified. "+
-				"Either set address value statically in the configuration, or use the STORAGEGRID_TENANT environment variable.",
+				"Either set tenant value statically in the configuration, or use the STORAGEGRID_TENANT environment variable.",
 		)
 	}
 
@@ -134,7 +136,6 @@ func (p *storagegridProvider) Configure(ctx context.Context, req provider.Config
 	username := os.Getenv("STORAGEGRID_USERNAME")
 	password := os.Getenv("STORAGEGRID_PASSWORD")
 	tenant := os.Getenv("STORAGEGRID_TENANT")
-	trc_ctxt := os.Getenv("TF_ACC")
 
 	if !data.Address.IsNull() {
 		address = data.Address.ValueString()
@@ -152,16 +153,26 @@ func (p *storagegridProvider) Configure(ctx context.Context, req provider.Config
 		tenant = data.Tenant.ValueString()
 	}
 
-	if !data.Insecure.IsNull() {
+	if rawInsecure, ok := os.LookupEnv("STORAGEGRID_INSECURE"); ok && rawInsecure != "" {
+		parsed, err := strconv.ParseBool(rawInsecure)
+		if err != nil {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("insecure"),
+				"Invalid StorageGrid insecure value",
+				fmt.Sprintf("The STORAGEGRID_INSECURE environment variable must be a boolean, got %q: %s", rawInsecure, err),
+			)
+		} else {
+			insecure = parsed
+		}
+	}
+
+	if !data.Insecure.IsNull() && !data.Insecure.IsUnknown() {
 		insecure = data.Insecure.ValueBool()
 	}
 
-	if trc_ctxt == "1" {
-		data.EnableTraceContext = types.BoolValue(true)
-	}
-
-	if insecure {
-		data.Insecure = types.BoolValue(true)
+	enableTraceContext := false
+	if !data.EnableTraceContext.IsNull() && !data.EnableTraceContext.IsUnknown() {
+		enableTraceContext = data.EnableTraceContext.ValueBool()
 	}
 
 	if address == "" {
@@ -204,9 +215,12 @@ func (p *storagegridProvider) Configure(ctx context.Context, req provider.Config
 		)
 	}
 
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	ctx = tflog.SetField(ctx, "storagegrid_address", address)
 	ctx = tflog.SetField(ctx, "storagegrid_username", username)
-	ctx = tflog.SetField(ctx, "storagegrid_password", password)
 	ctx = tflog.SetField(ctx, "storagegrid_tenant", tenant)
 
 	clientUsPsw := NewUsernamePasswordClient(
@@ -215,9 +229,17 @@ func (p *storagegridProvider) Configure(ctx context.Context, req provider.Config
 		password,
 		tenant,
 		insecure,
+		enableTraceContext,
 	)
-	bearerToken, _, _ := clientUsPsw.SendAuthorizeRequest(200)
-	client := NewTokenClient(address, bearerToken, insecure)
+	bearerToken, _, err := clientUsPsw.SendAuthorizeRequest(200)
+	if err != nil {
+		resp.Diagnostics.AddError(
+			"Unable to Authenticate to StorageGrid",
+			fmt.Sprintf("The provider could not authenticate to StorageGrid: %s", err),
+		)
+		return
+	}
+	client := NewTokenClient(address, bearerToken, insecure, enableTraceContext)
 	resp.DataSourceData = client
 	resp.ResourceData = client
 

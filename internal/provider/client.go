@@ -6,6 +6,7 @@ package provider
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -18,29 +19,46 @@ type HttpClient interface {
 }
 
 // NewTokenClient creates common HTTP client object for calling REST API
-func NewTokenClient(url string, bearerToken string, insecure bool) *S3GridClient {
+func NewTokenClient(url string, bearerToken string, insecure bool, enableTraceContext bool) *S3GridClient {
 	gridClient := &S3GridClient{
-		address:    url,
-		token:      bearerToken,
-		insecure:   insecure,
-		httpClient: &http.Client{},
+		address:            url,
+		token:              bearerToken,
+		insecure:           insecure,
+		enableTraceContext: enableTraceContext,
+		httpClient:         &http.Client{},
 	}
 
 	return gridClient
 }
 
 // NewUsernamePasswordClient is used to create final Bearer Token
-func NewUsernamePasswordClient(url string, username string, password string, tenant string, insecure bool) *S3GridClient {
+func NewUsernamePasswordClient(url string, username string, password string, tenant string, insecure bool, enableTraceContext bool) *S3GridClient {
 	gridClient := &S3GridClient{
-		address:    url,
-		username:   username,
-		password:   password,
-		tenant:     tenant,
-		insecure:   insecure,
-		httpClient: &http.Client{},
+		address:            url,
+		username:           username,
+		password:           password,
+		tenant:             tenant,
+		insecure:           insecure,
+		enableTraceContext: enableTraceContext,
+		httpClient:         &http.Client{},
 	}
 
 	return gridClient
+}
+
+// addTraceparentHeader adds a W3C Trace Context traceparent header to the request
+// using random trace and parent (span) IDs.
+func addTraceparentHeader(req *http.Request) error {
+	var traceID [16]byte
+	if _, err := rand.Read(traceID[:]); err != nil {
+		return fmt.Errorf("unable to generate trace ID: %w", err)
+	}
+	var spanID [8]byte
+	if _, err := rand.Read(spanID[:]); err != nil {
+		return fmt.Errorf("unable to generate span ID: %w", err)
+	}
+	req.Header.Set("Traceparent", fmt.Sprintf("00-%x-%x-01", traceID[:], spanID[:]))
+	return nil
 }
 
 // SendRequest send a http request to create Bearer Token
@@ -59,8 +77,7 @@ func (c *S3GridClient) SendAuthorizeRequest(statusCode int) (tokenValue string, 
 	}
 
 	b := new(bytes.Buffer)
-	err = json.NewEncoder(b).Encode(postRequest)
-	if err != nil {
+	if err := json.NewEncoder(b).Encode(postRequest); err != nil {
 		return "", 0, err
 	}
 
@@ -80,28 +97,32 @@ func (c *S3GridClient) SendAuthorizeRequest(statusCode int) (tokenValue string, 
 	req.Header.Add("accept", "application/json")
 	req.Header.Add("Content-Type", "application/json")
 
+	if c.enableTraceContext {
+		if err := addTraceparentHeader(req); err != nil {
+			return "", 0, err
+		}
+	}
+
 	resp, err := client.Do(req)
 	if err != nil {
 		if resp != nil {
 			return "", resp.StatusCode, err
-		} else {
-			return "", http.StatusBadGateway, err
 		}
+		return "", http.StatusBadGateway, err
 	}
+	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
-
-	if err := json.Unmarshal(body, &jsonD); err != nil {
-		return "", 0, err
-	}
-
 	if err != nil {
-		return "", resp.StatusCode, err
+		return "", resp.StatusCode, fmt.Errorf("unable to read authorize response: %w", err)
 	}
-	resp.Body.Close()
 
 	if statusCode != 0 && resp.StatusCode != statusCode {
-		return "", resp.StatusCode, fmt.Errorf("[ERROR] unexpected status code got: %v expected: %v \n %v", statusCode, resp.StatusCode, statusCode)
+		return "", resp.StatusCode, fmt.Errorf("[ERROR] unexpected status code got: %v expected: %v response: %s", resp.StatusCode, statusCode, string(body))
+	}
+
+	if err := json.Unmarshal(body, &jsonD); err != nil {
+		return "", resp.StatusCode, fmt.Errorf("unable to parse authorize response: %w", err)
 	}
 
 	// returns JSON body - see provider.go
@@ -146,20 +167,25 @@ func (c *S3GridClient) SendRequest(method string, path string, payload interface
 
 	req.Header.Add("Content-Type", "application/json")
 
+	if c.enableTraceContext {
+		if err := addTraceparentHeader(req); err != nil {
+			return nil, "", 0, err
+		}
+	}
+
 	resp, err := client.Do(req)
 	if err != nil {
 		if resp != nil {
 			return nil, "", resp.StatusCode, err
-		} else {
-			return nil, "", http.StatusBadGateway, err
 		}
+		return nil, "", http.StatusBadGateway, err
 	}
+	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, "", resp.StatusCode, err
 	}
-	resp.Body.Close()
 	strbody := string(body)
 	respHeaders := resp.Header
 

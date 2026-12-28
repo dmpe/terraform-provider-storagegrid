@@ -62,7 +62,8 @@ provider "storagegrid" {
 #### Environment Variables
 
 You can also provide your credentials for the default connection via the `STORAGEGRID_ADDRESS`, 
-`STORAGEGRID_USERNAME`, `STORAGEGRID_PASSWORD`, `STORAGEGRID_TENANT` environmental variables. 
+`STORAGEGRID_USERNAME`, `STORAGEGRID_PASSWORD`, `STORAGEGRID_TENANT` environmental variables.
+Optionally, `STORAGEGRID_INSECURE` can be set to `true` to ignore certificates when calling the REST API.
 
 Make sure that you export them properly, like this:
 
@@ -71,6 +72,7 @@ export STORAGEGRID_ADDRESS=
 export STORAGEGRID_USERNAME=
 export STORAGEGRID_PASSWORD=
 export STORAGEGRID_TENANT=
+export STORAGEGRID_INSECURE=false
 ```
 
 and then use:

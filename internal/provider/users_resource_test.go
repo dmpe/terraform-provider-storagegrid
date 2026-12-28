@@ -73,7 +73,7 @@ func mockUserModel(memberOf []string) UserModel {
 
 func newUsersResourceForTest(baseURL string) *usersResource {
 	r := &usersResource{}
-	r.client = NewTokenClient(baseURL, "mock-token", false)
+	r.client = NewTokenClient(baseURL, "mock-token", false, false)
 	return r
 }
 

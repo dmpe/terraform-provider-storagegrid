@@ -15,13 +15,14 @@ import (
 These are for creating HTTP client.
 */
 type S3GridClient struct {
-	address    string
-	username   string
-	password   string
-	token      string
-	tenant     string
-	insecure   bool
-	httpClient *http.Client
+	address            string
+	username           string
+	password           string
+	token              string
+	tenant             string
+	insecure           bool
+	enableTraceContext bool
+	httpClient         *http.Client
 }
 
 type S3GridClientJson struct {
