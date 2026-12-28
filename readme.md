@@ -2,7 +2,8 @@
 
 This is a terraform provider plugin for [NetApp StorageGRID S3](https://www.netapp.com/data-storage/storagegrid/) system.
 
-**Update Summer 2026**:
+**Update January 2027**:
+
 I no longer work at the company which has access to the StorageGrid system. 
 As a result, I am no longer able to conduct any tests and rely on contributors to 1) find and 2) fix any issues. 
 
